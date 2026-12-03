@@ -127,7 +127,8 @@ fun HomeDashboardScreen(
         LazyColumn(
             modifier = Modifier
                 .widthIn(max = 720.dp)
-                .fillMaxSize(),
+                .fillMaxSize()
+                .testTag("home_lazy_column"),
             contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {

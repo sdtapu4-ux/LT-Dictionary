@@ -3,11 +3,12 @@ package com.example
 import android.content.Context
 import android.graphics.Bitmap
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
-import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performScrollToNode
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import com.example.data.local.DictionaryDatabase
@@ -211,10 +212,13 @@ class ExampleRobolectricTest {
             }
         }
 
+        composeRule.waitForIdle()
         composeRule.onNodeWithText("LT Dictionary").assertIsDisplayed()
         composeRule.onNodeWithTag("home_search_input").assertIsDisplayed()
         composeRule.onNodeWithTag("direction_toggle_chip").assertIsDisplayed()
-        composeRule.onNodeWithTag("word_of_day_card").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("home_lazy_column")
+            .performScrollToNode(hasTestTag("word_of_day_card"))
+        composeRule.onNodeWithTag("word_of_day_card").assertIsDisplayed()
         composeRule.onNodeWithText("WORD OF THE DAY").assertIsDisplayed()
         assertTrue(composeRule.onAllNodesWithText(wotd.word).fetchSemanticsNodes().isNotEmpty())
     }
