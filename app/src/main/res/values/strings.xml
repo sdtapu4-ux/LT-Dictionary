@@ -1,0 +1,9 @@
+<resources>
+    <string name="app_name">LT Dictionary</string>
+    <string name="tagline">Words. Meaning. Knowledge.</string>
+    <string name="developer_credit">Developed by LT Tapu Sutradhar</string>
+    <string name="search_hint_en_bn">Search English word (e.g. Epic, Serene)…</string>
+    <string name="search_hint_bn_en">বাংলা শব্দ খুঁজুন (যেমন: মহাকাব্য, শান্ত)…</string>
+    <string name="sign_in_google">Sign in with Google</string>
+    <string name="sign_out">Sign out</string>
+</resources>

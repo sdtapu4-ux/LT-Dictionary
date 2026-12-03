@@ -1,0 +1,21 @@
+{
+  "indexes": [
+    {
+      "collectionGroup": "vocabulary",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "collectionName", "order": "ASCENDING" },
+        { "fieldPath": "nextReviewEpochMs", "order": "ASCENDING" }
+      ]
+    },
+    {
+      "collectionGroup": "dictionaryCache",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "sharedPublic", "order": "ASCENDING" },
+        { "fieldPath": "wordLower", "order": "ASCENDING" }
+      ]
+    }
+  ],
+  "fieldOverrides": []
+}

@@ -1,0 +1,54 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://ltdictionary.app/schemas/dictionary.schema.json",
+  "title": "LT Dictionary Shared Cross-Platform Schema",
+  "description": "Shared data contracts for Android APK, React Website, and Firebase Cloud Functions.",
+  "type": "object",
+  "properties": {
+    "dictionaryEntry": {
+      "type": "object",
+      "required": [
+        "word",
+        "banglaMeaning",
+        "partOfSpeech",
+        "definition",
+        "sourceType"
+      ],
+      "properties": {
+        "word": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "banglaMeaning": { "type": "string", "minLength": 1, "maxLength": 600 },
+        "banglaPronunciation": { "type": "string", "maxLength": 160 },
+        "ipa": { "type": "string", "maxLength": 120 },
+        "audioUrl": { "type": "string", "maxLength": 500 },
+        "partOfSpeech": { "type": "string", "maxLength": 80 },
+        "definition": { "type": "string", "maxLength": 2000 },
+        "banglaExplanation": { "type": "string", "maxLength": 2000 },
+        "synonyms": { "type": "array", "items": { "type": "string" }, "maxItems": 25 },
+        "antonyms": { "type": "array", "items": { "type": "string" }, "maxItems": 25 },
+        "examples": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["english", "bangla"],
+            "properties": {
+              "english": { "type": "string" },
+              "bangla": { "type": "string" }
+            }
+          }
+        },
+        "wordForms": { "type": "array", "items": { "type": "string" } },
+        "relatedWords": { "type": "array", "items": { "type": "string" } },
+        "commonPhrases": { "type": "array", "items": { "type": "string" } },
+        "grammarInfo": { "type": "string" },
+        "sourceType": {
+          "type": "string",
+          "enum": ["OFFLINE_DICTIONARY", "ONLINE_API", "AI_EXPLANATION"]
+        },
+        "difficulty": {
+          "type": "string",
+          "enum": ["BEGINNER", "INTERMEDIATE", "ADVANCED"]
+        }
+      }
+    }
+  }
+}

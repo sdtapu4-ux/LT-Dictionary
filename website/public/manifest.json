@@ -1,0 +1,16 @@
+{
+  "name": "LT Dictionary",
+  "short_name": "LT Dictionary",
+  "description": "Words. Meaning. Knowledge. AI-Powered English–Bangla Dictionary by LT Tapu Sutradhar.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#081122",
+  "theme_color": "#081122",
+  "icons": [
+    {
+      "src": "/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml"
+    }
+  ]
+}
