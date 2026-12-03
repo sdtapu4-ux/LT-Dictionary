@@ -64,3 +64,43 @@ data class LocalBookmarkEntity(
     val sourceType: String,
     val createdAtMs: Long
 )
+
+@Entity(tableName = "local_vocabulary")
+data class LocalVocabularyEntity(
+    @PrimaryKey val wordLower: String,
+    val docId: String,
+    val word: String,
+    val banglaMeaning: String,
+    val collectionName: String,
+    val difficulty: String,
+    val notes: String,
+    val phonetic: String,
+    val partOfSpeech: String,
+    val repetitions: Long,
+    val intervalDays: Long,
+    val easeFactor: Double,
+    val nextReviewEpochMs: Long,
+    val lastQuality: String,
+    val createdAtMs: Long
+)
+
+@Entity(tableName = "local_quiz_results")
+data class LocalQuizResultEntity(
+    @PrimaryKey val id: String,
+    val quizType: String,
+    val difficulty: String,
+    val totalQuestions: Long,
+    val correctCount: Long,
+    val scorePercent: Long,
+    val durationSeconds: Long,
+    val createdAtMs: Long
+)
+
+@Entity(tableName = "local_learning_progress")
+data class LocalProgressDayEntity(
+    @PrimaryKey val dateKey: String,
+    val wordsReviewed: Long,
+    val wordsSearched: Long,
+    val quizzesCompleted: Long,
+    val goalTarget: Long
+)

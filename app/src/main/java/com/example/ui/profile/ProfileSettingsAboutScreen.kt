@@ -19,6 +19,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Analytics
 import androidx.compose.material.icons.rounded.CloudDone
+import androidx.compose.material.icons.rounded.CloudSync
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Logout
@@ -26,6 +27,7 @@ import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -56,6 +58,7 @@ import com.example.domain.model.AppThemeMode
 import com.example.domain.model.OfflinePackInfo
 import com.example.domain.model.SearchDirection
 import com.example.domain.model.UserProfile
+import com.example.ui.auth.onGoogleSignInClicked
 import com.example.ui.auth.signOut
 import com.example.ui.theme.LocalLiquidGlassPalette
 import com.example.ui.viewmodel.UiState
@@ -63,6 +66,7 @@ import kotlin.math.roundToInt
 
 @Composable
 fun ProfileScreen(
+    isGuestMode: Boolean,
     profileState: UiState<UserProfile?>,
     vocabCount: Int,
     bookmarkCount: Int,
@@ -70,6 +74,7 @@ fun ProfileScreen(
     onOpenProgress: () -> Unit,
     onOpenSettings: () -> Unit,
     onOpenAbout: () -> Unit,
+    onSignInSuccess: () -> Unit,
     onSignOutComplete: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -78,6 +83,8 @@ fun ProfileScreen(
     val credentialManager = remember { CredentialManager.create(context) }
     val palette = LocalLiquidGlassPalette.current
     val profile = (profileState as? UiState.Success)?.data
+    var isSigningIn by remember { mutableStateOf(false) }
+    var signInError by remember { mutableStateOf<String?>(null) }
 
     Box(modifier = modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
         LazyColumn(
@@ -114,7 +121,11 @@ fun ProfileScreen(
                                 style = MaterialTheme.typography.headlineMedium
                             )
                             Text(
-                                text = profile?.email?.ifBlank { "Google Account Synced" } ?: "Google Account Synced",
+                                text = if (isGuestMode) {
+                                    "Guest Mode • All features work without login"
+                                } else {
+                                    profile?.email?.ifBlank { "Google Account Synced" } ?: "Google Account Synced"
+                                },
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -123,6 +134,66 @@ fun ProfileScreen(
                                 style = MaterialTheme.typography.labelLarge,
                                 color = palette.accentEmerald
                             )
+                        }
+                    }
+                }
+            }
+
+            if (isGuestMode) {
+                item {
+                    LiquidGlassCard(modifier = Modifier.fillMaxWidth()) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            Icon(Icons.Rounded.CloudSync, contentDescription = null, tint = palette.accentCyan)
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text("Optional Cloud Sync", style = MaterialTheme.typography.titleMedium)
+                                Text(
+                                    text = "Everything works locally without login. Sign in with Google only if you want to sync bookmarks and flashcards across Android & Web.",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                        if (signInError != null) {
+                            Spacer(modifier = Modifier.height(8.dp))
+                            Text(
+                                text = signInError ?: "",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.error
+                            )
+                        }
+                        Spacer(modifier = Modifier.height(10.dp))
+                        Button(
+                            enabled = !isSigningIn,
+                            onClick = {
+                                signInError = null
+                                isSigningIn = true
+                                onGoogleSignInClicked(
+                                    context = context,
+                                    credentialManager = credentialManager,
+                                    onAuthSuccess = {
+                                        isSigningIn = false
+                                        onSignInSuccess()
+                                    },
+                                    onAuthError = { msg ->
+                                        isSigningIn = false
+                                        signInError = msg
+                                    },
+                                    scope = scope,
+                                    onAuthCancelled = {
+                                        isSigningIn = false
+                                    }
+                                )
+                            },
+                            modifier = Modifier.fillMaxWidth().height(48.dp).testTag("optional_google_sign_in_button")
+                        ) {
+                            if (isSigningIn) {
+                                CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
+                            } else {
+                                Text("Sign in with Google (Optional)")
+                            }
                         }
                     }
                 }
@@ -164,16 +235,18 @@ fun ProfileScreen(
                 }
             }
 
-            item {
-                OutlinedButton(
-                    onClick = {
-                        signOut(credentialManager, scope, onSignOutComplete)
-                    },
-                    modifier = Modifier.fillMaxWidth().height(50.dp).testTag("sign_out_button")
-                ) {
-                    Icon(Icons.Rounded.Logout, contentDescription = null)
-                    Spacer(modifier = Modifier.size(8.dp))
-                    Text("Sign Out")
+            if (!isGuestMode) {
+                item {
+                    OutlinedButton(
+                        onClick = {
+                            signOut(credentialManager, scope, onSignOutComplete)
+                        },
+                        modifier = Modifier.fillMaxWidth().height(50.dp).testTag("sign_out_button")
+                    ) {
+                        Icon(Icons.Rounded.Logout, contentDescription = null)
+                        Spacer(modifier = Modifier.size(8.dp))
+                        Text("Sign Out (Use Guest Mode)")
+                    }
                 }
             }
         }
@@ -183,6 +256,7 @@ fun ProfileScreen(
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun SettingsScreen(
+    isGuestMode: Boolean,
     prefs: LocalAppPreferences,
     offlinePacks: List<OfflinePackInfo>,
     onThemeChange: (AppThemeMode) -> Unit,
@@ -309,13 +383,15 @@ fun SettingsScreen(
                 }
             }
 
-            item {
-                Button(
-                    onClick = { showDeleteConfirm = true },
-                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Text("Delete Account & Cloud Data")
+            if (!isGuestMode) {
+                item {
+                    Button(
+                        onClick = { showDeleteConfirm = true },
+                        colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text("Delete Account & Cloud Data")
+                    }
                 }
             }
         }

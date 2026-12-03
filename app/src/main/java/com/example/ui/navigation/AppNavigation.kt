@@ -95,7 +95,8 @@ private data class NavTab(
 fun AuthenticatedAppShell(
     currentUserId: String,
     appContainer: AppContainer,
-    onSignedOut: () -> Unit
+    onSignedOut: () -> Unit,
+    onSignedIn: () -> Unit = {}
 ) {
     val viewModel: MainViewModel = viewModel(
         key = currentUserId,
@@ -456,6 +457,7 @@ fun AuthenticatedAppShell(
                             val vocabCount = (vocabState as? UiState.Success)?.data?.size ?: 0
                             val bmCount = (bookmarksState as? UiState.Success)?.data?.size ?: localBookmarks.size
                             ProfileScreen(
+                                isGuestMode = viewModel.isGuestMode,
                                 profileState = userProfileState,
                                 vocabCount = vocabCount,
                                 bookmarkCount = bmCount,
@@ -463,12 +465,14 @@ fun AuthenticatedAppShell(
                                 onOpenProgress = { navController.navigate(ProgressRoute) },
                                 onOpenSettings = { navController.navigate(SettingsRoute) },
                                 onOpenAbout = { navController.navigate(AboutRoute) },
+                                onSignInSuccess = onSignedIn,
                                 onSignOutComplete = onSignedOut
                             )
                         }
 
                         composable<SettingsRoute> {
                             SettingsScreen(
+                                isGuestMode = viewModel.isGuestMode,
                                 prefs = prefs,
                                 offlinePacks = offlinePacks,
                                 onThemeChange = viewModel::updateThemeMode,

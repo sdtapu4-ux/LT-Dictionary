@@ -21,9 +21,12 @@ import kotlinx.coroutines.flow.map
         OfflineWordEntity::class,
         OfflinePackEntity::class,
         LocalHistoryEntity::class,
-        LocalBookmarkEntity::class
+        LocalBookmarkEntity::class,
+        LocalVocabularyEntity::class,
+        LocalQuizResultEntity::class,
+        LocalProgressDayEntity::class
     ],
-    version = 1,
+    version = 2,
     exportSchema = false
 )
 abstract class DictionaryDatabase : RoomDatabase() {

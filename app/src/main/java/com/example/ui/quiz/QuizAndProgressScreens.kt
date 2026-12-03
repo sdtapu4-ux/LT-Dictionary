@@ -71,7 +71,7 @@ fun QuizScreen(
                 LiquidGlassCard(elevated = true, modifier = Modifier.fillMaxWidth()) {
                     Text("Interactive English Quiz Lab", style = MaterialTheme.typography.headlineMedium)
                     Text(
-                        text = "Practice all 8 bilingual modes with instant explanations and cloud score tracking.",
+                        text = "Practice all 8 bilingual modes with instant explanations and progress tracking.",
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )

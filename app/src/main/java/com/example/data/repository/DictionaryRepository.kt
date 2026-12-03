@@ -6,6 +6,9 @@ import com.example.core.firebase.handleFirestoreError
 import com.example.data.local.DictionaryDao
 import com.example.data.local.LocalBookmarkEntity
 import com.example.data.local.LocalHistoryEntity
+import com.example.data.local.LocalProgressDayEntity
+import com.example.data.local.LocalQuizResultEntity
+import com.example.data.local.LocalVocabularyEntity
 import com.example.data.local.OfflinePackEntity
 import com.example.data.local.OfflineSeedData
 import com.example.data.remote.AiDictionaryProvider
@@ -13,8 +16,13 @@ import com.example.data.remote.OnlineDictionaryProvider
 import com.example.domain.model.DataSourceType
 import com.example.domain.model.DictionaryEntry
 import com.example.domain.model.DictionaryExample
+import com.example.domain.model.LearningProgressDay
 import com.example.domain.model.OfflinePackInfo
+import com.example.domain.model.QuizResultRecord
+import com.example.domain.model.QuizType
+import com.example.domain.model.ReviewQuality
 import com.example.domain.model.SearchDirection
+import com.example.domain.model.VocabularyCard
 import com.example.domain.model.VocabularyDifficulty
 import com.example.domain.model.safeFirestoreDocId
 import com.google.firebase.auth.FirebaseAuth
@@ -24,6 +32,9 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.tasks.await
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
 sealed interface SearchLookupResult {
     data class Found(val entry: DictionaryEntry) : SearchLookupResult
@@ -309,6 +320,183 @@ class DictionaryRepository(
 
     suspend fun clearLocalHistory() {
         dao.clearLocalHistory()
+    }
+
+    fun observeLocalVocabulary(ownerId: String): Flow<List<VocabularyCard>> =
+        dao.observeLocalVocabulary().map { list ->
+            list.map {
+                VocabularyCard(
+                    id = it.docId,
+                    userId = ownerId,
+                    word = it.word,
+                    banglaMeaning = it.banglaMeaning,
+                    collectionName = it.collectionName,
+                    difficulty = it.difficulty,
+                    notes = it.notes,
+                    phonetic = it.phonetic,
+                    partOfSpeech = it.partOfSpeech,
+                    repetitions = it.repetitions,
+                    intervalDays = it.intervalDays,
+                    easeFactor = it.easeFactor,
+                    nextReviewEpochMs = it.nextReviewEpochMs,
+                    lastQuality = it.lastQuality
+                )
+            }
+        }
+
+    suspend fun saveLocalVocabularyWord(
+        word: String,
+        banglaMeaning: String,
+        collectionName: String,
+        difficulty: VocabularyDifficulty,
+        phonetic: String = "",
+        partOfSpeech: String = "",
+        notes: String = ""
+    ) {
+        val cleanedWord = word.trim()
+        val key = cleanedWord.lowercase()
+        val existing = dao.getLocalVocabularyByWord(key)
+        val now = System.currentTimeMillis()
+        val entity = if (existing != null) {
+            existing.copy(
+                banglaMeaning = banglaMeaning.trim().take(500),
+                collectionName = collectionName.trim().ifBlank { "Daily Essentials" }.take(64),
+                difficulty = difficulty.name,
+                notes = notes.trim().take(500),
+                phonetic = phonetic.trim().take(120),
+                partOfSpeech = partOfSpeech.trim().take(64)
+            )
+        } else {
+            LocalVocabularyEntity(
+                wordLower = key,
+                docId = safeFirestoreDocId("vocab", cleanedWord),
+                word = cleanedWord.take(120),
+                banglaMeaning = banglaMeaning.trim().take(500),
+                collectionName = collectionName.trim().ifBlank { "Daily Essentials" }.take(64),
+                difficulty = difficulty.name,
+                notes = notes.trim().take(500),
+                phonetic = phonetic.trim().take(120),
+                partOfSpeech = partOfSpeech.trim().take(64),
+                repetitions = 0L,
+                intervalDays = 0L,
+                easeFactor = 2.5,
+                nextReviewEpochMs = now,
+                lastQuality = ReviewQuality.NEW.name,
+                createdAtMs = now
+            )
+        }
+        dao.upsertLocalVocabulary(entity)
+    }
+
+    suspend fun updateLocalVocabularyReview(card: VocabularyCard, quality: ReviewQuality) {
+        val updated = VocabularySrsEngine.applyReview(card, quality)
+        val key = card.word.trim().lowercase()
+        val existing = dao.getLocalVocabularyByWord(key)
+        val entity = (existing ?: LocalVocabularyEntity(
+            wordLower = key,
+            docId = card.id.ifBlank { safeFirestoreDocId("vocab", card.word) },
+            word = card.word,
+            banglaMeaning = card.banglaMeaning,
+            collectionName = card.collectionName,
+            difficulty = card.difficulty,
+            notes = card.notes,
+            phonetic = card.phonetic,
+            partOfSpeech = card.partOfSpeech,
+            repetitions = 0L,
+            intervalDays = 0L,
+            easeFactor = 2.5,
+            nextReviewEpochMs = System.currentTimeMillis(),
+            lastQuality = ReviewQuality.NEW.name,
+            createdAtMs = System.currentTimeMillis()
+        )).copy(
+            repetitions = updated.repetitions,
+            intervalDays = updated.intervalDays,
+            easeFactor = updated.easeFactor,
+            nextReviewEpochMs = updated.nextReviewEpochMs,
+            lastQuality = updated.lastQuality
+        )
+        dao.upsertLocalVocabulary(entity)
+    }
+
+    suspend fun deleteLocalVocabulary(card: VocabularyCard) {
+        if (card.id.isNotBlank()) {
+            dao.deleteLocalVocabularyById(card.id)
+        }
+        dao.deleteLocalVocabularyByWord(card.word.trim().lowercase())
+    }
+
+    fun observeLocalQuizResults(ownerId: String): Flow<List<QuizResultRecord>> =
+        dao.observeLocalQuizResults().map { list ->
+            list.map {
+                QuizResultRecord(
+                    id = it.id,
+                    userId = ownerId,
+                    quizType = it.quizType,
+                    difficulty = it.difficulty,
+                    totalQuestions = it.totalQuestions,
+                    correctCount = it.correctCount,
+                    scorePercent = it.scorePercent,
+                    durationSeconds = it.durationSeconds
+                )
+            }
+        }
+
+    suspend fun saveLocalQuizResult(
+        quizType: QuizType,
+        difficulty: VocabularyDifficulty,
+        totalQuestions: Int,
+        correctCount: Int,
+        durationSeconds: Int
+    ) {
+        val safeTotal = totalQuestions.coerceIn(1, 100)
+        val safeCorrect = correctCount.coerceIn(0, safeTotal)
+        val scorePercent = ((safeCorrect * 100.0) / safeTotal).toInt().coerceIn(0, 100)
+        val now = System.currentTimeMillis()
+        dao.insertLocalQuizResult(
+            LocalQuizResultEntity(
+                id = safeFirestoreDocId("quiz", "${quizType.name}_$now"),
+                quizType = quizType.name,
+                difficulty = difficulty.name,
+                totalQuestions = safeTotal.toLong(),
+                correctCount = safeCorrect.toLong(),
+                scorePercent = scorePercent.toLong(),
+                durationSeconds = durationSeconds.coerceIn(0, 36000).toLong(),
+                createdAtMs = now
+            )
+        )
+    }
+
+    fun observeLocalLearningProgress(ownerId: String): Flow<List<LearningProgressDay>> =
+        dao.observeLocalProgress().map { list ->
+            list.map {
+                LearningProgressDay(
+                    id = it.dateKey,
+                    userId = ownerId,
+                    dateKey = it.dateKey,
+                    wordsReviewed = it.wordsReviewed,
+                    wordsSearched = it.wordsSearched,
+                    quizzesCompleted = it.quizzesCompleted,
+                    goalTarget = it.goalTarget
+                )
+            }
+        }
+
+    suspend fun incrementLocalDailyStat(
+        reviewedDelta: Long = 0L,
+        searchedDelta: Long = 0L,
+        quizzesDelta: Long = 0L,
+        goalTarget: Long = 15L
+    ) {
+        val key = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
+        val current = dao.getLocalProgressDay(key)
+        val updated = LocalProgressDayEntity(
+            dateKey = key,
+            wordsReviewed = (current?.wordsReviewed ?: 0L) + reviewedDelta,
+            wordsSearched = (current?.wordsSearched ?: 0L) + searchedDelta,
+            quizzesCompleted = (current?.quizzesCompleted ?: 0L) + quizzesDelta,
+            goalTarget = goalTarget.coerceIn(1L, 500L)
+        )
+        dao.upsertLocalProgressDay(updated)
     }
 
     private suspend fun cacheEntryInFirestore(entry: DictionaryEntry) {

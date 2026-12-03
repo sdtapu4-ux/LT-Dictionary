@@ -67,4 +67,34 @@ interface DictionaryDao {
 
     @Query("DELETE FROM local_bookmarks WHERE wordLower = :wordLower")
     suspend fun deleteBookmark(wordLower: String)
+
+    @Query("SELECT * FROM local_vocabulary ORDER BY nextReviewEpochMs ASC")
+    fun observeLocalVocabulary(): Flow<List<LocalVocabularyEntity>>
+
+    @Query("SELECT * FROM local_vocabulary WHERE wordLower = :wordLower LIMIT 1")
+    suspend fun getLocalVocabularyByWord(wordLower: String): LocalVocabularyEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertLocalVocabulary(item: LocalVocabularyEntity)
+
+    @Query("DELETE FROM local_vocabulary WHERE wordLower = :wordLower")
+    suspend fun deleteLocalVocabularyByWord(wordLower: String)
+
+    @Query("DELETE FROM local_vocabulary WHERE docId = :docId")
+    suspend fun deleteLocalVocabularyById(docId: String)
+
+    @Query("SELECT * FROM local_quiz_results ORDER BY createdAtMs DESC LIMIT 25")
+    fun observeLocalQuizResults(): Flow<List<LocalQuizResultEntity>>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertLocalQuizResult(item: LocalQuizResultEntity)
+
+    @Query("SELECT * FROM local_learning_progress ORDER BY dateKey DESC LIMIT 14")
+    fun observeLocalProgress(): Flow<List<LocalProgressDayEntity>>
+
+    @Query("SELECT * FROM local_learning_progress WHERE dateKey = :dateKey LIMIT 1")
+    suspend fun getLocalProgressDay(dateKey: String): LocalProgressDayEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertLocalProgressDay(item: LocalProgressDayEntity)
 }

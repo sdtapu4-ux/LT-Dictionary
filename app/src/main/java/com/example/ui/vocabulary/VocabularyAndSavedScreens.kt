@@ -103,7 +103,7 @@ fun VocabularyScreen(
                             Text("Vocabulary Studio", style = MaterialTheme.typography.headlineMedium)
                             val dueCount = cards.count { it.nextReviewEpochMs <= nowMs }
                             Text(
-                                text = "${cards.size} synced cards • $dueCount due for review",
+                                text = "${cards.size} saved cards • $dueCount due for review",
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = palette.accentCyan
                             )
@@ -326,7 +326,7 @@ fun BookmarksScreen(
                     LiquidGlassCard(modifier = Modifier.fillMaxWidth()) {
                         Text("No bookmarked words yet.", style = MaterialTheme.typography.titleMedium)
                         Text(
-                            text = "Tap the bookmark icon on any word details page to sync it across Android & Web.",
+                            text = "Tap the bookmark icon on any word details page to save it on your device (and sync when signed in).",
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )

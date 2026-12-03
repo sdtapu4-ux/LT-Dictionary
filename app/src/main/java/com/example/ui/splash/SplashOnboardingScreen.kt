@@ -50,22 +50,22 @@ import kotlinx.coroutines.delay
 @Composable
 fun AnimatedSplashScreen(onFinished: () -> Unit) {
     val reducedMotion = LocalReducedMotion.current
-    val scale = remember { Animatable(if (reducedMotion) 1f else 0.72f) }
-    val alpha = remember { Animatable(if (reducedMotion) 1f else 0f) }
+    val scale = remember { Animatable(if (reducedMotion) 1f else 0.92f) }
+    val alpha = remember { Animatable(if (reducedMotion) 1f else 0.85f) }
 
     LaunchedEffect(Unit) {
         if (!reducedMotion) {
             scale.animateTo(
                 targetValue = 1f,
                 animationSpec = spring(
-                    dampingRatio = Spring.DampingRatioMediumBouncy,
-                    stiffness = Spring.StiffnessLow
+                    dampingRatio = Spring.DampingRatioNoBouncy,
+                    stiffness = Spring.StiffnessMedium
                 )
             )
             alpha.animateTo(1f)
-            delay(850L)
+            delay(450L)
         } else {
-            delay(350L)
+            delay(250L)
         }
         onFinished()
     }

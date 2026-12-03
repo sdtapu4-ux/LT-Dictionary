@@ -6,6 +6,7 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -16,27 +17,32 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.core.di.AppContainer
 import com.example.core.firebase.configureAppCheck
 import com.example.data.local.LocalAppPreferences
-import com.example.ui.auth.AuthScreen
 import com.example.ui.navigation.AuthenticatedAppShell
 import com.example.ui.splash.AnimatedSplashScreen
 import com.example.ui.splash.OnboardingScreen
 import com.example.ui.theme.LTDictionaryTheme
+import com.example.ui.viewmodel.MainViewModel
 import com.google.firebase.Firebase
 import com.google.firebase.auth.FirebaseAuth
+import com.google.firebase.auth.FirebaseUser
 import com.google.firebase.auth.auth
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 class MainActivity : ComponentActivity() {
+
+    private val appContainer by lazy { AppContainer(applicationContext) }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
-        // STEP 1: Configure Firebase App Check with launch intent before any UI or Firebase calls
-        configureAppCheck(this, intent)
+        // Configure Firebase App Check with launch intent before any Firebase calls
+        configureAppCheck(applicationContext, intent)
 
         enableEdgeToEdge()
 
         setContent {
-            val appContainer = remember { AppContainer(applicationContext) }
             val prefs by appContainer.settingsDataStore.preferencesFlow
                 .collectAsStateWithLifecycle(initialValue = LocalAppPreferences())
 
@@ -59,19 +65,35 @@ private fun LTDictionaryRoot(
     onboardingCompleted: Boolean
 ) {
     var splashDone by remember { mutableStateOf(false) }
-    var currentUser by remember { mutableStateOf(Firebase.auth.currentUser) }
+    var authReady by remember { mutableStateOf(false) }
+    var currentUser by remember { mutableStateOf<FirebaseUser?>(null) }
     val scope = rememberCoroutineScope()
 
-    DisposableEffect(Unit) {
-        val listener = FirebaseAuth.AuthStateListener { auth ->
-            currentUser = auth.currentUser
+    // Warm FirebaseAuth and local Room dictionary off the main thread so the first frame draws immediately
+    LaunchedEffect(Unit) {
+        val initialUser = withContext(Dispatchers.IO) {
+            runCatching { appContainer.dictionaryRepository.ensureSeeded() }
+            Firebase.auth.currentUser
         }
-        Firebase.auth.addAuthStateListener(listener)
-        onDispose { Firebase.auth.removeAuthStateListener(listener) }
+        currentUser = initialUser
+        authReady = true
+    }
+
+    DisposableEffect(authReady) {
+        if (!authReady) {
+            onDispose { }
+        } else {
+            val auth = Firebase.auth
+            val listener = FirebaseAuth.AuthStateListener { firebaseAuth ->
+                currentUser = firebaseAuth.currentUser
+            }
+            auth.addAuthStateListener(listener)
+            onDispose { auth.removeAuthStateListener(listener) }
+        }
     }
 
     when {
-        !splashDone -> {
+        !splashDone || !authReady -> {
             AnimatedSplashScreen(onFinished = { splashDone = true })
         }
         !onboardingCompleted && currentUser == null -> {
@@ -83,16 +105,14 @@ private fun LTDictionaryRoot(
                 }
             )
         }
-        currentUser == null -> {
-            AuthScreen(onAuthSuccess = { currentUser = Firebase.auth.currentUser })
-        }
         else -> {
-            val uid = currentUser!!.uid
+            val uid = currentUser?.uid ?: MainViewModel.GUEST_USER_ID
             key(uid) {
                 AuthenticatedAppShell(
                     currentUserId = uid,
                     appContainer = appContainer,
-                    onSignedOut = { currentUser = Firebase.auth.currentUser }
+                    onSignedOut = { currentUser = Firebase.auth.currentUser },
+                    onSignedIn = { currentUser = Firebase.auth.currentUser }
                 )
             }
         }

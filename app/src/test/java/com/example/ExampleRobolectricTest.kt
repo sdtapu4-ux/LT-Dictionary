@@ -81,6 +81,54 @@ class ExampleRobolectricTest {
     }
 
     @Test
+    fun `guest mode local vocabulary quiz and progress tables persist without login`() = runBlocking {
+        val dao = db.dictionaryDao()
+        dao.upsertLocalVocabulary(
+            com.example.data.local.LocalVocabularyEntity(
+                wordLower = "resilient",
+                docId = "vocab_resilient_1",
+                word = "Resilient",
+                banglaMeaning = "স্থিতিস্থাপক, সহনশীল",
+                collectionName = "Daily Essentials",
+                difficulty = "INTERMEDIATE",
+                notes = "",
+                phonetic = "/rɪˈzɪliənt/",
+                partOfSpeech = "Adjective",
+                repetitions = 0L,
+                intervalDays = 0L,
+                easeFactor = 2.5,
+                nextReviewEpochMs = 1000L,
+                lastQuality = "NEW",
+                createdAtMs = 1000L
+            )
+        )
+        assertNotNull(dao.getLocalVocabularyByWord("resilient"))
+
+        dao.insertLocalQuizResult(
+            com.example.data.local.LocalQuizResultEntity(
+                id = "quiz_1",
+                quizType = "EN_TO_BN",
+                difficulty = "INTERMEDIATE",
+                totalQuestions = 6L,
+                correctCount = 5L,
+                scorePercent = 83L,
+                durationSeconds = 42L,
+                createdAtMs = 2000L
+            )
+        )
+        dao.upsertLocalProgressDay(
+            com.example.data.local.LocalProgressDayEntity(
+                dateKey = "2026-12-03",
+                wordsReviewed = 3L,
+                wordsSearched = 7L,
+                quizzesCompleted = 1L,
+                goalTarget = 15L
+            )
+        )
+        assertNotNull(dao.getLocalProgressDay("2026-12-03"))
+    }
+
+    @Test
     fun `home dashboard screen renders greeting, word of the day, and quick actions`() {
         val wotd = OfflineSeedData.toDomain(OfflineSeedData.entriesForPack(OfflineSeedData.PACK_CORE).first())
         val sampleUser = UserProfile(
