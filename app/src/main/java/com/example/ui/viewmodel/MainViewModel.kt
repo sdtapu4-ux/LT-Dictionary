@@ -17,12 +17,12 @@ import com.example.data.remote.AiDictionaryProvider
 import com.example.data.repository.DictionaryRepository
 import com.example.data.repository.QuizEngine
 import com.example.data.repository.SearchLookupResult
-import com.example.data.repository.UserSyncRepository
 import com.example.domain.model.AiTranslationResult
 import com.example.domain.model.AppThemeMode
 import com.example.domain.model.BookmarkItem
 import com.example.domain.model.DictionaryEntry
 import com.example.domain.model.LearningProgressDay
+import com.example.domain.model.LocalLearningSummary
 import com.example.domain.model.OfflinePackInfo
 import com.example.domain.model.QuizQuestion
 import com.example.domain.model.QuizResultRecord
@@ -30,10 +30,8 @@ import com.example.domain.model.QuizType
 import com.example.domain.model.ReviewQuality
 import com.example.domain.model.SearchDirection
 import com.example.domain.model.SearchHistoryItem
-import com.example.domain.model.UserProfile
 import com.example.domain.model.VocabularyCard
 import com.example.domain.model.VocabularyDifficulty
-import com.google.firebase.firestore.FirebaseFirestoreException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.TimeoutCancellationException
@@ -82,9 +80,7 @@ data class OcrUiState(
 
 @OptIn(FlowPreview::class)
 class MainViewModel(
-    private val currentUserId: String,
     private val dictionaryRepository: DictionaryRepository,
-    private val userSyncRepository: UserSyncRepository,
     private val aiProvider: AiDictionaryProvider,
     private val settingsDataStore: SettingsDataStore,
     val speechManager: SpeechManager,
@@ -92,50 +88,35 @@ class MainViewModel(
 ) : ViewModel() {
 
     companion object {
-        const val GUEST_USER_ID = "guest_local"
         private const val TAG = "MainViewModel"
         private const val STOP_TIMEOUT_MS = 5000L
+        private const val OFFLINE_AI_MESSAGE =
+            "Internet connection required for optional AI features. All offline dictionary, bookmark, flashcard, and quiz features remain available."
     }
-
-    val isGuestMode: Boolean
-        get() = currentUserId == GUEST_USER_ID
 
     val localPreferences: StateFlow<LocalAppPreferences> = settingsDataStore.preferencesFlow
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), LocalAppPreferences())
 
-    val userProfile: StateFlow<UiState<UserProfile?>> = if (isGuestMode) {
-        combine(
-            settingsDataStore.preferencesFlow,
-            dictionaryRepository.observeLocalLearningProgress(currentUserId)
-        ) { prefs, days ->
-            val todayKey = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
-            val today = days.firstOrNull { it.dateKey == todayKey }
-            val todayWords = (today?.wordsReviewed ?: 0L) + (today?.wordsSearched ?: 0L)
-            UserProfile(
-                id = GUEST_USER_ID,
-                userId = GUEST_USER_ID,
-                displayName = "LT Learner",
-                email = "Guest Mode • Saved locally on device",
-                preferredLanguage = prefs.preferredDirection.name,
-                theme = prefs.themeMode.name,
-                learningGoal = prefs.dailyGoal.toLong(),
-                reducedMotion = prefs.reducedMotion,
-                streakDays = days.size.coerceAtLeast(1).toLong(),
-                wordsLearnedToday = todayWords,
-                lastActiveDate = todayKey
-            )
-        }.toUiStateFlow("Failed to load local profile")
-    } else {
-        userSyncRepository.observeUserProfile(currentUserId)
-            .toUiStateFlow("Failed to sync profile")
-    }
+    val learningSummary: StateFlow<LocalLearningSummary> = combine(
+        settingsDataStore.preferencesFlow,
+        dictionaryRepository.observeLocalLearningProgress()
+    ) { prefs, days ->
+        val todayKey = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
+        val today = days.firstOrNull { it.dateKey == todayKey }
+        val todayWords = ((today?.wordsReviewed ?: 0L) + (today?.wordsSearched ?: 0L)).toInt()
+        LocalLearningSummary(
+            dailyGoal = prefs.dailyGoal,
+            streakDays = days.size.coerceAtLeast(1),
+            wordsLearnedToday = todayWords,
+            lastActiveDate = todayKey
+        )
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), LocalLearningSummary())
 
-    val bookmarks: StateFlow<UiState<List<BookmarkItem>>> = if (isGuestMode) {
-        dictionaryRepository.observeLocalBookmarks().map { list ->
+    val bookmarks: StateFlow<UiState<List<BookmarkItem>>> = dictionaryRepository.observeLocalBookmarks()
+        .map { list ->
             list.map {
                 BookmarkItem(
                     id = it.wordLower,
-                    userId = currentUserId,
                     word = it.word,
                     banglaMeaning = it.banglaMeaning,
                     partOfSpeech = it.partOfSpeech,
@@ -144,17 +125,12 @@ class MainViewModel(
                 )
             }
         }.toUiStateFlow("Failed to load bookmarks")
-    } else {
-        userSyncRepository.observeBookmarks(currentUserId)
-            .toUiStateFlow("Failed to sync bookmarks")
-    }
 
-    val searchHistory: StateFlow<UiState<List<SearchHistoryItem>>> = if (isGuestMode) {
-        dictionaryRepository.observeLocalHistory().map { list ->
+    val searchHistory: StateFlow<UiState<List<SearchHistoryItem>>> = dictionaryRepository.observeLocalHistory()
+        .map { list ->
             list.map {
                 SearchHistoryItem(
                     id = it.queryKey,
-                    userId = currentUserId,
                     query = it.query,
                     direction = it.direction,
                     banglaPreview = it.banglaPreview,
@@ -162,34 +138,15 @@ class MainViewModel(
                 )
             }
         }.toUiStateFlow("Failed to load search history")
-    } else {
-        userSyncRepository.observeSearchHistory(currentUserId)
-            .toUiStateFlow("Failed to sync search history")
-    }
 
-    val vocabularyCards: StateFlow<UiState<List<VocabularyCard>>> = if (isGuestMode) {
-        dictionaryRepository.observeLocalVocabulary(currentUserId)
-            .toUiStateFlow("Failed to load vocabulary")
-    } else {
-        userSyncRepository.observeVocabulary(currentUserId)
-            .toUiStateFlow("Failed to sync vocabulary")
-    }
+    val vocabularyCards: StateFlow<UiState<List<VocabularyCard>>> = dictionaryRepository.observeLocalVocabulary()
+        .toUiStateFlow("Failed to load vocabulary")
 
-    val quizResults: StateFlow<UiState<List<QuizResultRecord>>> = if (isGuestMode) {
-        dictionaryRepository.observeLocalQuizResults(currentUserId)
-            .toUiStateFlow("Failed to load quiz history")
-    } else {
-        userSyncRepository.observeQuizResults(currentUserId)
-            .toUiStateFlow("Failed to sync quiz history")
-    }
+    val quizResults: StateFlow<UiState<List<QuizResultRecord>>> = dictionaryRepository.observeLocalQuizResults()
+        .toUiStateFlow("Failed to load quiz history")
 
-    val learningProgress: StateFlow<UiState<List<LearningProgressDay>>> = if (isGuestMode) {
-        dictionaryRepository.observeLocalLearningProgress(currentUserId)
-            .toUiStateFlow("Failed to load learning progress")
-    } else {
-        userSyncRepository.observeLearningProgress(currentUserId)
-            .toUiStateFlow("Failed to sync progress")
-    }
+    val learningProgress: StateFlow<UiState<List<LearningProgressDay>>> = dictionaryRepository.observeLocalLearningProgress()
+        .toUiStateFlow("Failed to load learning progress")
 
     val popularWords: StateFlow<List<DictionaryEntry>> = dictionaryRepository.observePopularWords()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), emptyList())
@@ -244,9 +201,6 @@ class MainViewModel(
             dictionaryRepository.ensureSeeded()
             _wordOfTheDay.value = dictionaryRepository.getWordOfTheDay()
             _searchDirection.value = settingsDataStore.preferencesFlow.first().preferredDirection
-            if (!isGuestMode) {
-                userSyncRepository.ensureUserProfile()
-            }
         }
         viewModelScope.launch {
             _searchQuery
@@ -265,13 +219,9 @@ class MainViewModel(
     private fun <T> Flow<T>.toUiStateFlow(fallbackError: String): StateFlow<UiState<T>> =
         map<T, UiState<T>> { UiState.Success(it) }
             .catch { error ->
-                val firestoreError = generateSequence(error) { it.cause }
-                    .filterIsInstance<FirebaseFirestoreException>()
-                    .firstOrNull()
-                if (firestoreError == null && error is CancellationException) throw error
-                val rootError = firestoreError ?: error
-                Log.w(TAG, fallbackError, rootError)
-                emit(UiState.Error(rootError.localizedMessage ?: fallbackError))
+                if (error is CancellationException) throw error
+                Log.w(TAG, fallbackError, error)
+                emit(UiState.Error(error.localizedMessage ?: fallbackError))
             }
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), UiState.Loading)
 
@@ -288,9 +238,6 @@ class MainViewModel(
         _searchDirection.value = next
         viewModelScope.launch {
             settingsDataStore.setPreferredDirection(next)
-            if (!isGuestMode) {
-                userSyncRepository.updateSettings(preferredDirection = next)
-            }
         }
     }
 
@@ -298,9 +245,6 @@ class MainViewModel(
         _searchDirection.value = direction
         viewModelScope.launch {
             settingsDataStore.setPreferredDirection(direction)
-            if (!isGuestMode) {
-                userSyncRepository.updateSettings(preferredDirection = direction)
-            }
         }
     }
 
@@ -327,9 +271,6 @@ class MainViewModel(
                         searchedDelta = 1L,
                         goalTarget = localPreferences.value.dailyGoal.toLong()
                     )
-                    if (!isGuestMode) {
-                        userSyncRepository.recordSearchHistory(query, _searchDirection.value, result.entry)
-                    }
                 }
             } catch (e: CancellationException) {
                 throw e
@@ -348,9 +289,6 @@ class MainViewModel(
                 searchedDelta = 1L,
                 goalTarget = localPreferences.value.dailyGoal.toLong()
             )
-            if (!isGuestMode) {
-                userSyncRepository.recordSearchHistory(entry.word, _searchDirection.value, entry)
-            }
         }
     }
 
@@ -358,6 +296,10 @@ class MainViewModel(
         val cleaned = wordOrQuery.trim()
         if (cleaned.isEmpty()) {
             _aiWordExplanationState.value = UiState.Error("Enter a word or phrase for AI explanation.")
+            return
+        }
+        if (!dictionaryRepository.isInternetAvailable()) {
+            _aiWordExplanationState.value = UiState.Error(OFFLINE_AI_MESSAGE)
             return
         }
         viewModelScope.launch {
@@ -373,7 +315,10 @@ class MainViewModel(
                 throw e
             } catch (e: Exception) {
                 Log.e(TAG, "AI word explanation failed", e)
-                _aiWordExplanationState.value = UiState.Error(e.localizedMessage ?: "AI explanation unavailable.")
+                _aiWordExplanationState.value = UiState.Error(
+                    if (!dictionaryRepository.isInternetAvailable()) OFFLINE_AI_MESSAGE
+                    else e.localizedMessage ?: "Optional AI explanation is temporarily unavailable."
+                )
             }
         }
     }
@@ -382,6 +327,10 @@ class MainViewModel(
         val cleaned = text.trim()
         if (cleaned.isEmpty()) {
             _aiTranslatorState.value = UiState.Error("Enter a word, sentence, or paragraph first.")
+            return
+        }
+        if (!dictionaryRepository.isInternetAvailable()) {
+            _aiTranslatorState.value = UiState.Error(OFFLINE_AI_MESSAGE)
             return
         }
         viewModelScope.launch {
@@ -396,7 +345,10 @@ class MainViewModel(
                 throw e
             } catch (e: Exception) {
                 Log.e(TAG, "AI translator failed", e)
-                _aiTranslatorState.value = UiState.Error(e.localizedMessage ?: "AI translation failed.")
+                _aiTranslatorState.value = UiState.Error(
+                    if (!dictionaryRepository.isInternetAvailable()) OFFLINE_AI_MESSAGE
+                    else e.localizedMessage ?: "Optional AI translation is temporarily unavailable."
+                )
             }
         }
     }
@@ -409,22 +361,10 @@ class MainViewModel(
 
             if (isBookmarked) {
                 dictionaryRepository.removeLocalBookmark(entry.word)
+                _statusToast.value = "Removed ${entry.word} from bookmarks"
             } else {
                 dictionaryRepository.saveLocalBookmark(entry)
-            }
-            if (!isGuestMode) {
-                val result = userSyncRepository.toggleBookmark(entry, isBookmarked)
-                _statusToast.value = if (result.isSuccess) {
-                    if (isBookmarked) "Removed ${entry.word} from bookmarks" else "Saved ${entry.word} to bookmarks"
-                } else {
-                    "Saved locally; cloud sync pending."
-                }
-            } else {
-                _statusToast.value = if (isBookmarked) {
-                    "Removed ${entry.word} from bookmarks"
-                } else {
-                    "Saved ${entry.word} to bookmarks"
-                }
+                _statusToast.value = "Saved ${entry.word} to bookmarks"
             }
         }
     }
@@ -452,24 +392,7 @@ class MainViewModel(
                 partOfSpeech = partOfSpeech,
                 notes = notes
             )
-            if (!isGuestMode) {
-                val result = userSyncRepository.addVocabularyWord(
-                    word = word,
-                    banglaMeaning = banglaMeaning,
-                    collectionName = collectionName,
-                    difficulty = difficulty,
-                    phonetic = phonetic,
-                    partOfSpeech = partOfSpeech,
-                    notes = notes
-                )
-                _statusToast.value = if (result.isSuccess) {
-                    "Added \"$word\" to $collectionName"
-                } else {
-                    "Saved \"$word\" locally (cloud sync pending)"
-                }
-            } else {
-                _statusToast.value = "Added \"$word\" to $collectionName"
-            }
+            _statusToast.value = "Added \"$word\" to $collectionName"
         }
     }
 
@@ -480,37 +403,25 @@ class MainViewModel(
                 reviewedDelta = 1L,
                 goalTarget = localPreferences.value.dailyGoal.toLong()
             )
-            if (!isGuestMode) {
-                val res = userSyncRepository.reviewVocabularyCard(card, quality)
-                if (res.isFailure) {
-                    _statusToast.value = "Updated locally (cloud sync pending)"
-                }
-            }
         }
     }
 
     fun deleteVocabularyCard(card: VocabularyCard) {
         viewModelScope.launch {
             dictionaryRepository.deleteLocalVocabulary(card)
-            if (!isGuestMode) {
-                userSyncRepository.deleteVocabularyCard(card.id)
-            }
         }
     }
 
-    fun deleteHistoryItem(docId: String?, localKey: String?) {
+    fun deleteHistoryItem(localKey: String?) {
         viewModelScope.launch {
             localKey?.let { dictionaryRepository.deleteLocalHistory(it) }
-            if (!isGuestMode) {
-                docId?.let { userSyncRepository.deleteHistoryItem(it) }
-            }
         }
     }
 
     fun clearLocalHistory() {
         viewModelScope.launch {
             dictionaryRepository.clearLocalHistory()
-            _statusToast.value = "Local search history cleared"
+            _statusToast.value = "Search history cleared"
         }
     }
 
@@ -560,19 +471,7 @@ class MainViewModel(
                     quizzesDelta = 1L,
                     goalTarget = localPreferences.value.dailyGoal.toLong()
                 )
-                val msg = if (!isGuestMode) {
-                    val res = userSyncRepository.saveQuizResult(
-                        quizType = current.quizType,
-                        difficulty = current.difficulty,
-                        totalQuestions = current.questions.size,
-                        correctCount = current.correctCount,
-                        durationSeconds = durationSec
-                    )
-                    if (res.isSuccess) "Score synced to cloud" else "Saved locally on device"
-                } else {
-                    "Score saved locally on device"
-                }
-                _quizSession.value = _quizSession.value.copy(saveMessage = msg)
+                _quizSession.value = _quizSession.value.copy(saveMessage = "Score saved locally on device")
             }
         } else {
             _quizSession.value = current.copy(
@@ -583,6 +482,13 @@ class MainViewModel(
     }
 
     fun scanImageBitmap(bitmap: Bitmap, useAiVision: Boolean = false) {
+        if (useAiVision && !dictionaryRepository.isInternetAvailable()) {
+            _ocrState.value = _ocrState.value.copy(
+                isProcessing = false,
+                errorMessage = OFFLINE_AI_MESSAGE
+            )
+            return
+        }
         viewModelScope.launch {
             _ocrState.value = OcrUiState(isProcessing = true)
             try {
@@ -640,18 +546,12 @@ class MainViewModel(
     fun updateThemeMode(mode: AppThemeMode) {
         viewModelScope.launch {
             settingsDataStore.setThemeMode(mode)
-            if (!isGuestMode) {
-                userSyncRepository.updateSettings(themeMode = mode)
-            }
         }
     }
 
     fun updateReducedMotion(enabled: Boolean) {
         viewModelScope.launch {
             settingsDataStore.setReducedMotion(enabled)
-            if (!isGuestMode) {
-                userSyncRepository.updateSettings(reducedMotion = enabled)
-            }
         }
     }
 
@@ -664,9 +564,6 @@ class MainViewModel(
     fun updateDailyGoal(goal: Int) {
         viewModelScope.launch {
             settingsDataStore.setDailyGoal(goal)
-            if (!isGuestMode) {
-                userSyncRepository.updateSettings(learningGoal = goal)
-            }
         }
     }
 
@@ -681,13 +578,6 @@ class MainViewModel(
 
     fun clearToast() {
         _statusToast.value = null
-    }
-
-    fun deleteAccount(onComplete: (Result<Unit>) -> Unit) {
-        viewModelScope.launch {
-            val res = userSyncRepository.deleteAccountData()
-            onComplete(res)
-        }
     }
 
     override fun onCleared() {

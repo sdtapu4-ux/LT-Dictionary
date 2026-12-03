@@ -36,9 +36,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.core.designsystem.LiquidGlassCard
 import com.example.domain.model.LearningProgressDay
+import com.example.domain.model.LocalLearningSummary
 import com.example.domain.model.QuizResultRecord
 import com.example.domain.model.QuizType
-import com.example.domain.model.UserProfile
 import com.example.domain.model.VocabularyDifficulty
 import com.example.ui.theme.LocalLiquidGlassPalette
 import com.example.ui.theme.NotoSansBengaliFontFamily
@@ -255,7 +255,7 @@ fun QuizScreen(
 
 @Composable
 fun LearningProgressScreen(
-    profileState: UiState<UserProfile?>,
+    learningSummary: LocalLearningSummary,
     progressState: UiState<List<LearningProgressDay>>,
     quizState: UiState<List<QuizResultRecord>>,
     vocabCount: Int,
@@ -263,7 +263,6 @@ fun LearningProgressScreen(
     modifier: Modifier = Modifier
 ) {
     val palette = LocalLiquidGlassPalette.current
-    val profile = (profileState as? UiState.Success)?.data
     val days = (progressState as? UiState.Success)?.data.orEmpty()
     val quizzes = (quizState as? UiState.Success)?.data.orEmpty()
     val avgQuiz = if (quizzes.isEmpty()) 0 else quizzes.map { it.scorePercent.toInt() }.average().toInt()
@@ -284,7 +283,7 @@ fun LearningProgressScreen(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    StatBox("Streak", "${profile?.streakDays ?: 1} days", palette.accentAmber, Modifier.weight(1f))
+                    StatBox("Streak", "${learningSummary.streakDays} days", palette.accentAmber, Modifier.weight(1f))
                     StatBox("Vocab Cards", "$vocabCount", palette.accentEmerald, Modifier.weight(1f))
                 }
             }

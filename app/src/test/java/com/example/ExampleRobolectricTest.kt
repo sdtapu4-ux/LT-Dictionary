@@ -1,6 +1,7 @@
 package com.example
 
 import android.content.Context
+import android.graphics.Bitmap
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
@@ -11,12 +12,18 @@ import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import com.example.data.local.DictionaryDatabase
 import com.example.data.local.OfflineSeedData
+import com.example.data.remote.AiDictionaryProvider
+import com.example.data.remote.FreeDictEntryDto
+import com.example.data.remote.OnlineDictionaryProvider
+import com.example.data.repository.DictionaryRepository
+import com.example.data.repository.SearchLookupResult
+import com.example.domain.model.AiDictionaryExplanation
+import com.example.domain.model.AiTranslationResult
 import com.example.domain.model.AppThemeMode
+import com.example.domain.model.LocalLearningSummary
 import com.example.domain.model.SearchDirection
-import com.example.domain.model.UserProfile
 import com.example.ui.home.HomeDashboardScreen
 import com.example.ui.theme.LTDictionaryTheme
-import com.example.ui.viewmodel.UiState
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -37,10 +44,11 @@ class ExampleRobolectricTest {
     val composeRule = createComposeRule()
 
     private lateinit var db: DictionaryDatabase
+    private lateinit var context: Context
 
     @Before
     fun setupDb() {
-        val context = ApplicationProvider.getApplicationContext<Context>()
+        context = ApplicationProvider.getApplicationContext()
         db = Room.inMemoryDatabaseBuilder(context, DictionaryDatabase::class.java)
             .allowMainThreadQueries()
             .build()
@@ -53,8 +61,48 @@ class ExampleRobolectricTest {
 
     @Test
     fun `app identity string matches LT Dictionary`() {
-        val context = ApplicationProvider.getApplicationContext<Context>()
         assertEquals("LT Dictionary", context.getString(R.string.app_name))
+    }
+
+    @Test
+    fun `bundled offline packs match declared entry counts`() {
+        OfflineSeedData.defaultPacks.forEach { pack ->
+            val entries = OfflineSeedData.entriesForPack(pack.id)
+            assertEquals("Pack ${pack.id} entry count mismatch", pack.entryCount, entries.size)
+        }
+        assertEquals(50, OfflineSeedData.defaultPacks.sumOf { OfflineSeedData.entriesForPack(it.id).size })
+    }
+
+    @Test
+    fun `offline repository searches EN to BN and BN to EN without internet`() = runBlocking {
+        val repo = DictionaryRepository(
+            appContext = context,
+            dao = db.dictionaryDao(),
+            onlineProvider = object : OnlineDictionaryProvider {
+                override suspend fun fetchEnglishWord(word: String): FreeDictEntryDto? = null
+                override suspend fun translateText(text: String, fromLang: String, toLang: String): String? = null
+            },
+            aiProvider = object : AiDictionaryProvider {
+                override suspend fun explainWord(wordOrQuery: String, direction: SearchDirection): AiDictionaryExplanation {
+                    throw UnsupportedOperationException()
+                }
+                override suspend fun analyzeAndTranslate(text: String, mode: String, direction: SearchDirection): AiTranslationResult {
+                    throw UnsupportedOperationException()
+                }
+                override suspend fun extractTextFromImage(bitmap: Bitmap): String = ""
+            }
+        )
+
+        val enResult = repo.lookupWord("Epic", SearchDirection.EN_TO_BN, allowNetwork = false)
+        assertTrue(enResult is SearchLookupResult.Found)
+        assertTrue((enResult as SearchLookupResult.Found).entry.banglaMeaning.contains("মহাকাব্য"))
+
+        val bnResult = repo.lookupWord("মহাকাব্য", SearchDirection.BN_TO_EN, allowNetwork = false)
+        assertTrue(bnResult is SearchLookupResult.Found)
+        assertEquals("Epic", (bnResult as SearchLookupResult.Found).entry.word)
+
+        val missingOffline = repo.lookupWord("zznonexistentwordzz", SearchDirection.EN_TO_BN, allowNetwork = false)
+        assertTrue(missingOffline is SearchLookupResult.NotFound)
     }
 
     @Test
@@ -81,7 +129,7 @@ class ExampleRobolectricTest {
     }
 
     @Test
-    fun `guest mode local vocabulary quiz and progress tables persist without login`() = runBlocking {
+    fun `local vocabulary quiz and progress tables persist without login`() = runBlocking {
         val dao = db.dictionaryDao()
         dao.upsertLocalVocabulary(
             com.example.data.local.LocalVocabularyEntity(
@@ -129,20 +177,18 @@ class ExampleRobolectricTest {
     }
 
     @Test
-    fun `home dashboard screen renders greeting, word of the day, and quick actions`() {
+    fun `home dashboard screen renders directly with word of the day and search bar`() {
         val wotd = OfflineSeedData.toDomain(OfflineSeedData.entriesForPack(OfflineSeedData.PACK_CORE).first())
-        val sampleUser = UserProfile(
-            id = "u1",
-            userId = "u1",
-            displayName = "LT Tapu Sutradhar",
+        val summary = LocalLearningSummary(
+            dailyGoal = 15,
             streakDays = 5,
             wordsLearnedToday = 8,
-            learningGoal = 15
+            lastActiveDate = "2026-12-03"
         )
         composeRule.setContent {
             LTDictionaryTheme(themeMode = AppThemeMode.DARK_GLASS, reducedMotion = true) {
                 HomeDashboardScreen(
-                    userProfileState = UiState.Success(sampleUser),
+                    learningSummary = summary,
                     searchQuery = "",
                     direction = SearchDirection.EN_TO_BN,
                     wordOfTheDay = wotd,
@@ -165,7 +211,7 @@ class ExampleRobolectricTest {
             }
         }
 
-        composeRule.onNodeWithText("Welcome back, LT Tapu Sutradhar").assertIsDisplayed()
+        composeRule.onNodeWithText("LT Dictionary").assertIsDisplayed()
         composeRule.onNodeWithTag("home_search_input").assertIsDisplayed()
         composeRule.onNodeWithTag("direction_toggle_chip").assertIsDisplayed()
         composeRule.onNodeWithTag("word_of_day_card").performScrollTo().assertIsDisplayed()

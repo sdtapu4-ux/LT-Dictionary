@@ -11,7 +11,6 @@ class VocabularySrsEngineTest {
 
     private fun baseCard() = VocabularyCard(
         id = "card_1",
-        userId = "u1",
         word = "Epic",
         banglaMeaning = "মহাকাব্য"
     )

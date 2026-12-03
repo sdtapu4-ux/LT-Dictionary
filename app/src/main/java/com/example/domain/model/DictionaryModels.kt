@@ -1,11 +1,5 @@
 package com.example.domain.model
 
-import androidx.annotation.Keep
-import com.google.firebase.Timestamp
-import com.google.firebase.firestore.DocumentId
-import com.google.firebase.firestore.IgnoreExtraProperties
-import com.google.firebase.firestore.ServerTimestamp
-
 enum class SearchDirection(val label: String, val shortLabel: String) {
     EN_TO_BN("English → বাংলা", "EN → BN"),
     BN_TO_EN("বাংলা → English", "BN → EN");
@@ -129,59 +123,33 @@ data class AiTranslationResult(
     val keyVocabulary: List<String>
 )
 
-@Keep
-@IgnoreExtraProperties
-data class UserProfile(
-    @DocumentId val id: String = "",
-    val userId: String = "",
-    val displayName: String = "",
-    val email: String = "",
-    val photoURL: String = "",
-    val preferredLanguage: String = SearchDirection.EN_TO_BN.name,
-    val theme: String = AppThemeMode.DARK_GLASS.name,
-    val learningGoal: Long = 15L,
-    val reducedMotion: Boolean = false,
-    val streakDays: Long = 0L,
-    val wordsLearnedToday: Long = 0L,
-    val lastActiveDate: String = "",
-    @ServerTimestamp val lastLoginAt: Timestamp? = null,
-    @ServerTimestamp val createdAt: Timestamp? = null,
-    @ServerTimestamp val updatedAt: Timestamp? = null
+data class LocalLearningSummary(
+    val dailyGoal: Int = 15,
+    val streakDays: Int = 1,
+    val wordsLearnedToday: Int = 0,
+    val lastActiveDate: String = ""
 )
 
-@Keep
-@IgnoreExtraProperties
 data class BookmarkItem(
-    @DocumentId val id: String = "",
-    val userId: String = "",
+    val id: String = "",
     val word: String = "",
     val banglaMeaning: String = "",
     val partOfSpeech: String = "",
     val phonetic: String = "",
     val notes: String = "",
-    val sourceType: String = DataSourceType.OFFLINE_DICTIONARY.name,
-    @ServerTimestamp val createdAt: Timestamp? = null,
-    @ServerTimestamp val updatedAt: Timestamp? = null
+    val sourceType: String = DataSourceType.OFFLINE_DICTIONARY.name
 )
 
-@Keep
-@IgnoreExtraProperties
 data class SearchHistoryItem(
-    @DocumentId val id: String = "",
-    val userId: String = "",
+    val id: String = "",
     val query: String = "",
     val direction: String = SearchDirection.EN_TO_BN.name,
     val banglaPreview: String = "",
-    val sourceType: String = DataSourceType.OFFLINE_DICTIONARY.name,
-    @ServerTimestamp val createdAt: Timestamp? = null,
-    @ServerTimestamp val updatedAt: Timestamp? = null
+    val sourceType: String = DataSourceType.OFFLINE_DICTIONARY.name
 )
 
-@Keep
-@IgnoreExtraProperties
 data class VocabularyCard(
-    @DocumentId val id: String = "",
-    val userId: String = "",
+    val id: String = "",
     val word: String = "",
     val banglaMeaning: String = "",
     val collectionName: String = "Daily Essentials",
@@ -193,37 +161,26 @@ data class VocabularyCard(
     val intervalDays: Long = 0L,
     val easeFactor: Double = 2.5,
     val nextReviewEpochMs: Long = 0L,
-    val lastQuality: String = ReviewQuality.NEW.name,
-    @ServerTimestamp val createdAt: Timestamp? = null,
-    @ServerTimestamp val updatedAt: Timestamp? = null
+    val lastQuality: String = ReviewQuality.NEW.name
 )
 
-@Keep
-@IgnoreExtraProperties
 data class QuizResultRecord(
-    @DocumentId val id: String = "",
-    val userId: String = "",
+    val id: String = "",
     val quizType: String = QuizType.EN_TO_BN.name,
     val difficulty: String = VocabularyDifficulty.INTERMEDIATE.name,
     val totalQuestions: Long = 0L,
     val correctCount: Long = 0L,
     val scorePercent: Long = 0L,
-    val durationSeconds: Long = 0L,
-    @ServerTimestamp val createdAt: Timestamp? = null
+    val durationSeconds: Long = 0L
 )
 
-@Keep
-@IgnoreExtraProperties
 data class LearningProgressDay(
-    @DocumentId val id: String = "",
-    val userId: String = "",
+    val id: String = "",
     val dateKey: String = "",
     val wordsReviewed: Long = 0L,
     val wordsSearched: Long = 0L,
     val quizzesCompleted: Long = 0L,
-    val goalTarget: Long = 15L,
-    @ServerTimestamp val createdAt: Timestamp? = null,
-    @ServerTimestamp val updatedAt: Timestamp? = null
+    val goalTarget: Long = 15L
 )
 
 data class QuizQuestion(
@@ -245,7 +202,7 @@ data class OfflinePackInfo(
     val installed: Boolean
 )
 
-fun safeFirestoreDocId(prefix: String, raw: String): String {
+fun localStableId(prefix: String, raw: String): String {
     val cleaned = raw.trim()
         .lowercase()
         .replace(Regex("[^a-z0-9]+"), "_")

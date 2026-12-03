@@ -91,7 +91,6 @@ class QuizEngineTest {
         val cards = seedEntries.mapIndexed { index, entry ->
             VocabularyCard(
                 id = "c_$index",
-                userId = "u1",
                 word = entry.word,
                 banglaMeaning = entry.banglaMeaning,
                 collectionName = "Core",

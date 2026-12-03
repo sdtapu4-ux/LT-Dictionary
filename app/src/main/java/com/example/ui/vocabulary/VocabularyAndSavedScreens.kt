@@ -326,7 +326,7 @@ fun BookmarksScreen(
                     LiquidGlassCard(modifier = Modifier.fillMaxWidth()) {
                         Text("No bookmarked words yet.", style = MaterialTheme.typography.titleMedium)
                         Text(
-                            text = "Tap the bookmark icon on any word details page to save it on your device (and sync when signed in).",
+                            text = "Tap the bookmark icon on any word details page to save it locally on your device.",
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -369,11 +369,11 @@ fun SearchHistoryScreen(
     historyState: UiState<List<SearchHistoryItem>>,
     localHistory: List<LocalHistoryEntity>,
     onLookupWord: (String) -> Unit,
-    onDeleteItem: (String?, String?) -> Unit,
+    onDeleteItem: (String?) -> Unit,
     onClearAllLocal: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val cloudItems = (historyState as? UiState.Success)?.data
+    val historyItems = (historyState as? UiState.Success)?.data
     Box(modifier = modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
         LazyColumn(
             modifier = Modifier
@@ -389,11 +389,11 @@ fun SearchHistoryScreen(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text("Search History", style = MaterialTheme.typography.headlineMedium)
-                    TextButton(onClick = onClearAllLocal) { Text("Clear Local") }
+                    TextButton(onClick = onClearAllLocal) { Text("Clear All") }
                 }
             }
-            if (!cloudItems.isNullOrEmpty()) {
-                items(cloudItems, key = { it.id }) { item ->
+            if (!historyItems.isNullOrEmpty()) {
+                items(historyItems, key = { it.id }) { item ->
                     LiquidGlassCard(
                         onClick = { onLookupWord(item.query) },
                         modifier = Modifier.fillMaxWidth(),
@@ -412,7 +412,7 @@ fun SearchHistoryScreen(
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             }
-                            IconButton(onClick = { onDeleteItem(item.id, item.query.lowercase()) }) {
+                            IconButton(onClick = { onDeleteItem(item.id) }) {
                                 Icon(Icons.Rounded.Delete, contentDescription = "Delete history")
                             }
                         }
@@ -434,7 +434,7 @@ fun SearchHistoryScreen(
                                 Text(item.query, style = MaterialTheme.typography.titleMedium)
                                 Text(item.banglaPreview, style = MaterialTheme.typography.bodyMedium)
                             }
-                            IconButton(onClick = { onDeleteItem(null, item.queryKey) }) {
+                            IconButton(onClick = { onDeleteItem(item.queryKey) }) {
                                 Icon(Icons.Rounded.Delete, contentDescription = "Delete history")
                             }
                         }

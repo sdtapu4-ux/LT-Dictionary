@@ -1,15 +1,15 @@
 package com.example.data.repository
 
+import android.content.Context
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import android.util.Log
-import com.example.core.firebase.OperationType
-import com.example.core.firebase.handleFirestoreError
 import com.example.data.local.DictionaryDao
 import com.example.data.local.LocalBookmarkEntity
 import com.example.data.local.LocalHistoryEntity
 import com.example.data.local.LocalProgressDayEntity
 import com.example.data.local.LocalQuizResultEntity
 import com.example.data.local.LocalVocabularyEntity
-import com.example.data.local.OfflinePackEntity
 import com.example.data.local.OfflineSeedData
 import com.example.data.remote.AiDictionaryProvider
 import com.example.data.remote.OnlineDictionaryProvider
@@ -24,14 +24,10 @@ import com.example.domain.model.ReviewQuality
 import com.example.domain.model.SearchDirection
 import com.example.domain.model.VocabularyCard
 import com.example.domain.model.VocabularyDifficulty
-import com.example.domain.model.safeFirestoreDocId
-import com.google.firebase.auth.FirebaseAuth
-import com.google.firebase.firestore.FieldValue
-import com.google.firebase.firestore.FirebaseFirestore
+import com.example.domain.model.localStableId
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.tasks.await
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -43,13 +39,28 @@ sealed interface SearchLookupResult {
 }
 
 class DictionaryRepository(
+    private val appContext: Context,
     private val dao: DictionaryDao,
     private val onlineProvider: OnlineDictionaryProvider,
-    private val aiProvider: AiDictionaryProvider,
-    private val firestore: FirebaseFirestore,
-    private val auth: FirebaseAuth
+    private val aiProvider: AiDictionaryProvider
 ) {
     private val memoryCache = LinkedHashMap<String, DictionaryEntry>(64, 0.75f, true)
+
+    fun isInternetAvailable(): Boolean {
+        return try {
+            val cm = appContext.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+                ?: return false
+            val network = cm.activeNetwork ?: return false
+            val caps = cm.getNetworkCapabilities(network) ?: return false
+            caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
+                (caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) ||
+                    caps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) ||
+                    caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET) ||
+                    caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED))
+        } catch (_: Exception) {
+            false
+        }
+    }
 
     suspend fun ensureSeeded() {
         val currentPacks = OfflineSeedData.defaultPacks
@@ -123,10 +134,12 @@ class DictionaryRepository(
         if (query.isEmpty()) {
             return SearchLookupResult.NotFound("", "Enter an English or Bangla word to search.")
         }
-        val cacheKey = "${direction.name}:${query.lowercase()}"
+        val containsBangla = query.any { it in '\u0980'..'\u09FF' }
+        val effectiveDirection = if (containsBangla) SearchDirection.BN_TO_EN else direction
+        val cacheKey = "${effectiveDirection.name}:${query.lowercase()}"
         memoryCache[cacheKey]?.let { return SearchLookupResult.Found(it) }
 
-        // 1. Offline Room database exact match
+        // 1. Offline Room database exact English match
         val exactOffline = dao.getExactEnglish(query.lowercase())
         if (exactOffline != null) {
             val domain = OfflineSeedData.toDomain(exactOffline, DataSourceType.OFFLINE_DICTIONARY)
@@ -139,7 +152,7 @@ class DictionaryRepository(
         val banglaExact = offlineMatches.firstOrNull {
             it.banglaMeaning.contains(query, ignoreCase = true)
         }
-        if (direction == SearchDirection.BN_TO_EN && banglaExact != null) {
+        if ((effectiveDirection == SearchDirection.BN_TO_EN || containsBangla) && banglaExact != null) {
             val domain = OfflineSeedData.toDomain(banglaExact, DataSourceType.OFFLINE_DICTIONARY)
             memoryCache[cacheKey] = domain
             return SearchLookupResult.Found(domain)
@@ -151,38 +164,25 @@ class DictionaryRepository(
             } else {
                 SearchLookupResult.NotFound(
                     query,
-                    "Word \"$query\" is not in the installed offline packs. Connect to the internet or ask AI Explanation."
+                    "Word \"$query\" is not in your installed offline packs. Install more packs in Settings or switch off Offline-only mode when online."
                 )
             }
         }
 
-        // 3. Shared Firestore dictionaryCache lookup (authenticated)
-        val currentUid = auth.currentUser?.uid
-        if (!currentUid.isNullOrBlank()) {
-            try {
-                val docId = safeFirestoreDocId("word", query.lowercase())
-                val cachedDoc = firestore.collection("dictionaryCache").document(docId).get().await()
-                if (cachedDoc.exists()) {
-                    val data = cachedDoc.data
-                    if (data != null) {
-                        val cachedEntry = mapCacheDocToEntry(data)
-                        if (cachedEntry != null) {
-                            memoryCache[cacheKey] = cachedEntry
-                            dao.insertWords(listOf(OfflineSeedData.fromDomain(cachedEntry)))
-                            return SearchLookupResult.Found(cachedEntry)
-                        }
-                    }
-                }
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                Log.w("DictionaryRepo", "Firestore cache check skipped: ${e.message}")
+        if (!isInternetAvailable()) {
+            return if (offlineMatches.isNotEmpty()) {
+                SearchLookupResult.Suggestions(query, offlineMatches.map { OfflineSeedData.toDomain(it) })
+            } else {
+                SearchLookupResult.NotFound(
+                    query,
+                    "You are currently offline and \"$query\" is not in your installed offline packs. Offline dictionary, bookmarks, flashcards, and quizzes still work without internet."
+                )
             }
         }
 
-        // 4. Online Dictionary API + Bilingual Translation Provider
+        // 3. Online Dictionary API + Bilingual Translation Provider (cached locally in Room)
         try {
-            val englishQuery = if (direction == SearchDirection.BN_TO_EN) {
+            val englishQuery = if (effectiveDirection == SearchDirection.BN_TO_EN) {
                 onlineProvider.translateText(query, "bn", "en")
                     ?.split(" ")
                     ?.firstOrNull()
@@ -200,7 +200,7 @@ class DictionaryRepository(
                 val audioUrl = apiDto.phonetics.firstOrNull { !it.audio.isNullOrBlank() }?.audio.orEmpty()
 
                 val translatedWordBn = onlineProvider.translateText(apiDto.word, "en", "bn")
-                    ?: if (direction == SearchDirection.BN_TO_EN) query else "অনুবাদ অনুপলব্ধ"
+                    ?: if (effectiveDirection == SearchDirection.BN_TO_EN) query else "অনুবাদ অনুপলব্ধ"
                 val translatedDefBn = onlineProvider.translateText(primaryDef.take(280), "en", "bn") ?: ""
 
                 val examples = primaryMeaning.definitions.mapNotNull { def ->
@@ -229,13 +229,12 @@ class DictionaryRepository(
                     wordForms = emptyList(),
                     relatedWords = emptyList(),
                     commonPhrases = emptyList(),
-                    grammarInfo = "Retrieved from verified Free Dictionary API (${apiDto.meanings.size} sense group(s)).",
+                    grammarInfo = "Retrieved from Free Dictionary API (${apiDto.meanings.size} sense group(s)) & saved locally for offline reuse.",
                     sourceType = DataSourceType.ONLINE_API,
                     difficulty = VocabularyDifficulty.INTERMEDIATE
                 )
                 memoryCache[cacheKey] = entry
                 dao.insertWords(listOf(OfflineSeedData.fromDomain(entry)))
-                cacheEntryInFirestore(entry)
                 return SearchLookupResult.Found(entry)
             }
         } catch (e: CancellationException) {
@@ -247,7 +246,7 @@ class DictionaryRepository(
             }
             return SearchLookupResult.NotFound(
                 query,
-                "Could not reach online dictionary (${e.localizedMessage ?: "network error"}). Try an offline word or AI Explanation."
+                "Could not reach online dictionary (${e.localizedMessage ?: "network unavailable"}). Try an installed offline word or optional AI Explanation when connected."
             )
         }
 
@@ -257,7 +256,7 @@ class DictionaryRepository(
 
         return SearchLookupResult.NotFound(
             query,
-            "No verified dictionary entry found for \"$query\". You can request an AI Explanation below."
+            "No dictionary entry found for \"$query\". You can request an optional online AI Explanation below."
         )
     }
 
@@ -277,7 +276,7 @@ class DictionaryRepository(
             wordForms = ai.wordForms,
             relatedWords = emptyList(),
             commonPhrases = ai.commonUsage,
-            grammarInfo = "Generated by Gemini via Firebase AI Logic. Verify critical usage.",
+            grammarInfo = "Generated by optional Gemini AI via Firebase AI Logic. Verify critical usage.",
             sourceType = DataSourceType.AI_EXPLANATION,
             difficulty = VocabularyDifficulty.INTERMEDIATE
         )
@@ -322,12 +321,11 @@ class DictionaryRepository(
         dao.clearLocalHistory()
     }
 
-    fun observeLocalVocabulary(ownerId: String): Flow<List<VocabularyCard>> =
+    fun observeLocalVocabulary(): Flow<List<VocabularyCard>> =
         dao.observeLocalVocabulary().map { list ->
             list.map {
                 VocabularyCard(
                     id = it.docId,
-                    userId = ownerId,
                     word = it.word,
                     banglaMeaning = it.banglaMeaning,
                     collectionName = it.collectionName,
@@ -369,7 +367,7 @@ class DictionaryRepository(
         } else {
             LocalVocabularyEntity(
                 wordLower = key,
-                docId = safeFirestoreDocId("vocab", cleanedWord),
+                docId = localStableId("vocab", cleanedWord),
                 word = cleanedWord.take(120),
                 banglaMeaning = banglaMeaning.trim().take(500),
                 collectionName = collectionName.trim().ifBlank { "Daily Essentials" }.take(64),
@@ -394,7 +392,7 @@ class DictionaryRepository(
         val existing = dao.getLocalVocabularyByWord(key)
         val entity = (existing ?: LocalVocabularyEntity(
             wordLower = key,
-            docId = card.id.ifBlank { safeFirestoreDocId("vocab", card.word) },
+            docId = card.id.ifBlank { localStableId("vocab", card.word) },
             word = card.word,
             banglaMeaning = card.banglaMeaning,
             collectionName = card.collectionName,
@@ -425,12 +423,11 @@ class DictionaryRepository(
         dao.deleteLocalVocabularyByWord(card.word.trim().lowercase())
     }
 
-    fun observeLocalQuizResults(ownerId: String): Flow<List<QuizResultRecord>> =
+    fun observeLocalQuizResults(): Flow<List<QuizResultRecord>> =
         dao.observeLocalQuizResults().map { list ->
             list.map {
                 QuizResultRecord(
                     id = it.id,
-                    userId = ownerId,
                     quizType = it.quizType,
                     difficulty = it.difficulty,
                     totalQuestions = it.totalQuestions,
@@ -454,7 +451,7 @@ class DictionaryRepository(
         val now = System.currentTimeMillis()
         dao.insertLocalQuizResult(
             LocalQuizResultEntity(
-                id = safeFirestoreDocId("quiz", "${quizType.name}_$now"),
+                id = localStableId("quiz", "${quizType.name}_$now"),
                 quizType = quizType.name,
                 difficulty = difficulty.name,
                 totalQuestions = safeTotal.toLong(),
@@ -466,12 +463,11 @@ class DictionaryRepository(
         )
     }
 
-    fun observeLocalLearningProgress(ownerId: String): Flow<List<LearningProgressDay>> =
+    fun observeLocalLearningProgress(): Flow<List<LearningProgressDay>> =
         dao.observeLocalProgress().map { list ->
             list.map {
                 LearningProgressDay(
                     id = it.dateKey,
-                    userId = ownerId,
                     dateKey = it.dateKey,
                     wordsReviewed = it.wordsReviewed,
                     wordsSearched = it.wordsSearched,
@@ -497,64 +493,6 @@ class DictionaryRepository(
             goalTarget = goalTarget.coerceIn(1L, 500L)
         )
         dao.upsertLocalProgressDay(updated)
-    }
-
-    private suspend fun cacheEntryInFirestore(entry: DictionaryEntry) {
-        val uid = auth.currentUser?.uid ?: return
-        val docId = safeFirestoreDocId("word", entry.word.lowercase())
-        val path = "dictionaryCache/$docId"
-        try {
-            val payload = mapOf(
-                "word" to entry.word.take(120),
-                "wordLower" to entry.word.lowercase().take(120),
-                "banglaMeaning" to entry.banglaMeaning.take(600),
-                "pronunciationBn" to entry.banglaPronunciation.take(160).takeIf { it.isNotBlank() },
-                "ipa" to entry.ipa.take(120).takeIf { it.isNotBlank() },
-                "partOfSpeech" to entry.partOfSpeech.ifBlank { "Unknown" }.take(80),
-                "definition" to entry.definition.ifBlank { entry.banglaMeaning }.take(2000),
-                "banglaExplanation" to entry.banglaExplanation.take(2000).takeIf { it.isNotBlank() },
-                "synonyms" to entry.synonyms.take(25),
-                "antonyms" to entry.antonyms.take(25),
-                "examples" to entry.examples.map { "${it.english} — ${it.bangla}" }.take(15),
-                "sourceType" to entry.sourceType.name,
-                "sharedPublic" to true,
-                "createdBy" to uid,
-                "createdAt" to FieldValue.serverTimestamp(),
-                "updatedAt" to FieldValue.serverTimestamp()
-            ).filterValues { it != null } as Map<String, Any>
-            firestore.collection("dictionaryCache").document(docId).set(payload).await()
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            handleFirestoreError(e, OperationType.WRITE, path)
-        }
-    }
-
-    @Suppress("UNCHECKED_CAST")
-    private fun mapCacheDocToEntry(data: Map<String, Any>): DictionaryEntry? {
-        val word = data["word"] as? String ?: return null
-        val bangla = data["banglaMeaning"] as? String ?: return null
-        val rawExamples = (data["examples"] as? List<*>)?.mapNotNull { it as? String } ?: emptyList()
-        val parsedExamples = rawExamples.map { line ->
-            val parts = line.split(" — ", limit = 2)
-            DictionaryExample(
-                english = parts.getOrNull(0).orEmpty(),
-                bangla = parts.getOrNull(1).orEmpty()
-            )
-        }
-        return DictionaryEntry(
-            word = word,
-            banglaMeaning = bangla,
-            banglaPronunciation = (data["pronunciationBn"] as? String).orEmpty(),
-            ipa = (data["ipa"] as? String).orEmpty(),
-            partOfSpeech = (data["partOfSpeech"] as? String).orEmpty(),
-            definition = (data["definition"] as? String).orEmpty(),
-            banglaExplanation = (data["banglaExplanation"] as? String).orEmpty(),
-            synonyms = (data["synonyms"] as? List<*>)?.mapNotNull { it as? String } ?: emptyList(),
-            antonyms = (data["antonyms"] as? List<*>)?.mapNotNull { it as? String } ?: emptyList(),
-            examples = parsedExamples,
-            sourceType = DataSourceType.fromRaw(data["sourceType"] as? String)
-        )
     }
 
     suspend fun getAllOfflineEntries(): List<DictionaryEntry> {

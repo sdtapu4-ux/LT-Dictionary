@@ -12,9 +12,9 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.MenuBook
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Home
-import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.Quiz
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.CenterAlignedTopAppBar
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -33,13 +33,10 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
-import androidx.credentials.CredentialManager
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
@@ -51,11 +48,10 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import com.example.core.designsystem.LiquidGlassBackdrop
 import com.example.core.di.AppContainer
+import com.example.domain.model.DictionaryEntry
 import com.example.ui.ai.AiTranslatorScreen
-import com.example.ui.auth.signOut
 import com.example.ui.home.HomeDashboardScreen
 import com.example.ui.profile.AboutScreen
-import com.example.ui.profile.ProfileScreen
 import com.example.ui.profile.SettingsScreen
 import com.example.ui.quiz.LearningProgressScreen
 import com.example.ui.quiz.QuizScreen
@@ -80,7 +76,6 @@ import kotlinx.serialization.Serializable
 @Serializable data object BookmarksRoute
 @Serializable data object HistoryRoute
 @Serializable data object ProgressRoute
-@Serializable data object ProfileRoute
 @Serializable data object SettingsRoute
 @Serializable data object AboutRoute
 
@@ -92,20 +87,12 @@ private data class NavTab(
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun AuthenticatedAppShell(
-    currentUserId: String,
-    appContainer: AppContainer,
-    onSignedOut: () -> Unit,
-    onSignedIn: () -> Unit = {}
-) {
+fun LTAppShell(appContainer: AppContainer) {
     val viewModel: MainViewModel = viewModel(
-        key = currentUserId,
         factory = viewModelFactory {
             initializer {
                 MainViewModel(
-                    currentUserId = currentUserId,
                     dictionaryRepository = appContainer.dictionaryRepository,
-                    userSyncRepository = appContainer.userSyncRepository,
                     aiProvider = appContainer.aiProvider,
                     settingsDataStore = appContainer.settingsDataStore,
                     speechManager = appContainer.speechManager,
@@ -129,7 +116,7 @@ fun AuthenticatedAppShell(
     }
 
     val prefs by viewModel.localPreferences.collectAsStateWithLifecycle()
-    val userProfileState by viewModel.userProfile.collectAsStateWithLifecycle()
+    val learningSummary by viewModel.learningSummary.collectAsStateWithLifecycle()
     val bookmarksState by viewModel.bookmarks.collectAsStateWithLifecycle()
     val historyState by viewModel.searchHistory.collectAsStateWithLifecycle()
     val vocabState by viewModel.vocabularyCards.collectAsStateWithLifecycle()
@@ -159,7 +146,7 @@ fun AuthenticatedAppShell(
             NavTab("AI", Icons.Rounded.AutoAwesome, AiTranslatorRoute),
             NavTab("Vocab", Icons.AutoMirrored.Rounded.MenuBook, VocabularyRoute),
             NavTab("Quiz", Icons.Rounded.Quiz, QuizRoute),
-            NavTab("Profile", Icons.Rounded.Person, ProfileRoute)
+            NavTab("Settings", Icons.Rounded.Settings, SettingsRoute)
         )
     }
 
@@ -169,12 +156,8 @@ fun AuthenticatedAppShell(
             dest.hasRoute<AiTranslatorRoute>() ||
             dest.hasRoute<VocabularyRoute>() ||
             dest.hasRoute<QuizRoute>() ||
-            dest.hasRoute<ProfileRoute>()
+            dest.hasRoute<SettingsRoute>()
     } ?: true
-
-    val context = LocalContext.current
-    val scope = rememberCoroutineScope()
-    val credentialManager = remember { CredentialManager.create(context) }
 
     LiquidGlassBackdrop {
         BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
@@ -220,7 +203,6 @@ fun AuthenticatedAppShell(
                                         destination?.hasRoute<BookmarksRoute>() == true -> "Bookmarks"
                                         destination?.hasRoute<HistoryRoute>() == true -> "Search History"
                                         destination?.hasRoute<ProgressRoute>() == true -> "Learning Progress"
-                                        destination?.hasRoute<SettingsRoute>() == true -> "Settings"
                                         destination?.hasRoute<AboutRoute>() == true -> "About LT Dictionary"
                                         else -> "LT Dictionary"
                                     }
@@ -267,7 +249,7 @@ fun AuthenticatedAppShell(
                     ) {
                         composable<HomeRoute> {
                             HomeDashboardScreen(
-                                userProfileState = userProfileState,
+                                learningSummary = learningSummary,
                                 searchQuery = searchQuery,
                                 direction = searchDirection,
                                 wordOfTheDay = wordOfTheDay,
@@ -290,7 +272,7 @@ fun AuthenticatedAppShell(
                                 onOpenVocabulary = { navController.navigate(VocabularyRoute) { launchSingleTop = true } },
                                 onOpenQuiz = { navController.navigate(QuizRoute) { launchSingleTop = true } },
                                 onOpenBookmarks = { navController.navigate(BookmarksRoute) },
-                                onOpenHistory = { navController.navigate(HistoryRoute) } ,
+                                onOpenHistory = { navController.navigate(HistoryRoute) },
                                 onSpeak = viewModel::speak
                             )
                         }
@@ -318,9 +300,9 @@ fun AuthenticatedAppShell(
 
                         composable<WordDetailsRoute> {
                             val currentEntry = selectedWord
-                            val cloudBookmarks = (bookmarksState as? UiState.Success)?.data.orEmpty()
+                            val savedItems = (bookmarksState as? UiState.Success)?.data.orEmpty()
                             val isSaved = currentEntry != null && (
-                                cloudBookmarks.any { it.word.equals(currentEntry.word, ignoreCase = true) } ||
+                                savedItems.any { it.word.equals(currentEntry.word, ignoreCase = true) } ||
                                     localBookmarks.any { it.word.equals(currentEntry.word, ignoreCase = true) }
                                 )
                             WordDetailsScreen(
@@ -414,7 +396,7 @@ fun AuthenticatedAppShell(
                                     navController.navigate(SearchRoute) { launchSingleTop = true }
                                 },
                                 onRemoveBookmark = { w ->
-                                    val dummy = com.example.domain.model.DictionaryEntry(
+                                    val dummy = DictionaryEntry(
                                         word = w,
                                         banglaMeaning = "",
                                         banglaPronunciation = "",
@@ -436,7 +418,7 @@ fun AuthenticatedAppShell(
                                     viewModel.executeSearch(w)
                                     navController.navigate(SearchRoute) { launchSingleTop = true }
                                 },
-                                onDeleteItem = viewModel::deleteHistoryItem,
+                                onDeleteItem = { localKey -> viewModel.deleteHistoryItem(localKey) },
                                 onClearAllLocal = viewModel::clearLocalHistory
                             )
                         }
@@ -445,7 +427,7 @@ fun AuthenticatedAppShell(
                             val vocabCount = (vocabState as? UiState.Success)?.data?.size ?: 0
                             val bmCount = (bookmarksState as? UiState.Success)?.data?.size ?: localBookmarks.size
                             LearningProgressScreen(
-                                profileState = userProfileState,
+                                learningSummary = learningSummary,
                                 progressState = progressState,
                                 quizState = quizResultsState,
                                 vocabCount = vocabCount,
@@ -453,41 +435,25 @@ fun AuthenticatedAppShell(
                             )
                         }
 
-                        composable<ProfileRoute> {
+                        composable<SettingsRoute> {
                             val vocabCount = (vocabState as? UiState.Success)?.data?.size ?: 0
                             val bmCount = (bookmarksState as? UiState.Success)?.data?.size ?: localBookmarks.size
-                            ProfileScreen(
-                                isGuestMode = viewModel.isGuestMode,
-                                profileState = userProfileState,
-                                vocabCount = vocabCount,
-                                bookmarkCount = bmCount,
-                                offlineWordCount = offlineWordCount,
-                                onOpenProgress = { navController.navigate(ProgressRoute) },
-                                onOpenSettings = { navController.navigate(SettingsRoute) },
-                                onOpenAbout = { navController.navigate(AboutRoute) },
-                                onSignInSuccess = onSignedIn,
-                                onSignOutComplete = onSignedOut
-                            )
-                        }
-
-                        composable<SettingsRoute> {
                             SettingsScreen(
-                                isGuestMode = viewModel.isGuestMode,
                                 prefs = prefs,
                                 offlinePacks = offlinePacks,
+                                offlineWordCount = offlineWordCount,
+                                vocabCount = vocabCount,
+                                bookmarkCount = bmCount,
                                 onThemeChange = viewModel::updateThemeMode,
                                 onReducedMotionChange = viewModel::updateReducedMotion,
                                 onDirectionChange = viewModel::setSearchDirection,
                                 onDailyGoalChange = viewModel::updateDailyGoal,
                                 onSpeechRateChange = viewModel::updateSpeechRate,
                                 onTogglePack = viewModel::togglePack,
-                                onDeleteAccount = {
-                                    viewModel.deleteAccount { res ->
-                                        if (res.isSuccess) {
-                                            signOut(credentialManager, scope, onSignedOut)
-                                        }
-                                    }
-                                }
+                                onOpenProgress = { navController.navigate(ProgressRoute) },
+                                onOpenBookmarks = { navController.navigate(BookmarksRoute) },
+                                onOpenHistory = { navController.navigate(HistoryRoute) },
+                                onOpenAbout = { navController.navigate(AboutRoute) }
                             )
                         }
 

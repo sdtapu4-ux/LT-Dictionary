@@ -56,7 +56,6 @@ data class LocalAppPreferences(
     val themeMode: AppThemeMode = AppThemeMode.DARK_GLASS,
     val reducedMotion: Boolean = false,
     val preferredDirection: SearchDirection = SearchDirection.EN_TO_BN,
-    val onboardingCompleted: Boolean = false,
     val speechRate: Float = 1.0f,
     val dailyGoal: Int = 15
 )
@@ -66,7 +65,6 @@ class SettingsDataStore(private val context: Context) {
         val THEME_MODE = stringPreferencesKey("theme_mode")
         val REDUCED_MOTION = booleanPreferencesKey("reduced_motion")
         val DIRECTION = stringPreferencesKey("preferred_direction")
-        val ONBOARDING_DONE = booleanPreferencesKey("onboarding_done")
         val SPEECH_RATE_INT = intPreferencesKey("speech_rate_pct")
         val DAILY_GOAL = intPreferencesKey("daily_goal")
     }
@@ -76,7 +74,6 @@ class SettingsDataStore(private val context: Context) {
             themeMode = AppThemeMode.fromRaw(prefs[Keys.THEME_MODE]),
             reducedMotion = prefs[Keys.REDUCED_MOTION] ?: false,
             preferredDirection = SearchDirection.fromRaw(prefs[Keys.DIRECTION]),
-            onboardingCompleted = prefs[Keys.ONBOARDING_DONE] ?: false,
             speechRate = ((prefs[Keys.SPEECH_RATE_INT] ?: 100).coerceIn(50, 175)) / 100f,
             dailyGoal = (prefs[Keys.DAILY_GOAL] ?: 15).coerceIn(5, 200)
         )
@@ -92,10 +89,6 @@ class SettingsDataStore(private val context: Context) {
 
     suspend fun setPreferredDirection(direction: SearchDirection) {
         context.ltPrefsDataStore.edit { it[Keys.DIRECTION] = direction.name }
-    }
-
-    suspend fun setOnboardingCompleted(done: Boolean) {
-        context.ltPrefsDataStore.edit { it[Keys.ONBOARDING_DONE] = done }
     }
 
     suspend fun setSpeechRate(rate: Float) {

@@ -70,16 +70,15 @@ import com.example.core.designsystem.LiquidGlassCard
 import com.example.core.designsystem.SourceBadge
 import com.example.data.local.LocalHistoryEntity
 import com.example.domain.model.DictionaryEntry
+import com.example.domain.model.LocalLearningSummary
 import com.example.domain.model.SearchDirection
-import com.example.domain.model.UserProfile
 import com.example.ui.theme.LocalLiquidGlassPalette
 import com.example.ui.theme.NotoSansBengaliFontFamily
-import com.example.ui.viewmodel.UiState
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun HomeDashboardScreen(
-    userProfileState: UiState<UserProfile?>,
+    learningSummary: LocalLearningSummary,
     searchQuery: String,
     direction: SearchDirection,
     wordOfTheDay: DictionaryEntry?,
@@ -101,11 +100,9 @@ fun HomeDashboardScreen(
     modifier: Modifier = Modifier
 ) {
     val palette = LocalLiquidGlassPalette.current
-    val profile = (userProfileState as? UiState.Success)?.data
-    val displayName = profile?.displayName?.ifBlank { "Learner" } ?: "Learner"
-    val dailyGoal = (profile?.learningGoal ?: 15L).toInt().coerceAtLeast(1)
-    val wordsToday = (profile?.wordsLearnedToday ?: 0L).toInt()
-    val streak = (profile?.streakDays ?: 1L).toInt()
+    val dailyGoal = learningSummary.dailyGoal.coerceAtLeast(1)
+    val wordsToday = learningSummary.wordsLearnedToday
+    val streak = learningSummary.streakDays.coerceAtLeast(1)
     var voiceMessage by remember { mutableStateOf<String?>(null) }
 
     val voiceLauncher = rememberLauncherForActivityResult(
@@ -134,7 +131,7 @@ fun HomeDashboardScreen(
             contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
-            // 1. Hero Liquid Glass Header + Greeting
+            // 1. Hero Liquid Glass Header
             item {
                 Box(
                     modifier = Modifier
@@ -144,8 +141,7 @@ fun HomeDashboardScreen(
                     Image(
                         painter = painterResource(id = R.drawable.img_hero_liquid_glass_1796291148588),
                         contentDescription = null,
-                        modifier = Modifier
-                            .matchParentSize(),
+                        modifier = Modifier.matchParentSize(),
                         contentScale = ContentScale.Crop,
                         alpha = if (palette.isDarkSurface) 0.42f else 0.22f
                     )
@@ -172,7 +168,7 @@ fun HomeDashboardScreen(
                         ) {
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
-                                    text = "Welcome back, $displayName",
+                                    text = "LT Dictionary",
                                     style = MaterialTheme.typography.headlineMedium,
                                     color = MaterialTheme.colorScheme.onSurface
                                 )
@@ -229,9 +225,7 @@ fun HomeDashboardScreen(
                         // Primary Search Focus Bar
                         OutlinedTextField(
                             value = searchQuery,
-                            onValueChange = {
-                                onQueryChange(it)
-                            },
+                            onValueChange = onQueryChange,
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .testTag("home_search_input"),
